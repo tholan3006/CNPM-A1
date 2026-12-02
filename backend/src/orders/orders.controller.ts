@@ -41,7 +41,10 @@ export class OrdersController {
   @Post()
   @ApiOperation({ summary: 'Tạo đơn hàng mới (Task 6)' })
   create(@Req() req: any, @Body() dto: CreateOrderDto) {
-    return this.ordersService.create(this.getUserId(req), dto);
+    const email = req.user?.email ?? this.extractTokenPayload(req).email;
+    return email
+      ? this.ordersService.create(this.getUserId(req), dto, email)
+      : this.ordersService.create(this.getUserId(req), dto);
   }
 
   /**
@@ -89,6 +92,16 @@ export class OrdersController {
   }
 
   /**
+   * Khách hàng tự hủy đơn hàng của mình (PENDING, PAYMENT_FAILED, PAID -> CANCELLED)
+   */
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: 'Khách hàng hủy đơn hàng (tự động hoàn kho, hoàn coupon, thu hồi điểm)' })
+  @ApiResponse({ status: 200, description: 'Hủy đơn hàng thành công' })
+  async cancelOrder(@Param('id') id: string, @Req() req: any) {
+    return this.orderLifecycleService.cancelByUser(this.getUserId(req), id);
+  }
+
+  /**
    * Xem chi tiết đơn hàng theo ID hoặc Order Number (#BL-...)
    */
   @Get(':id')
@@ -99,8 +112,25 @@ export class OrdersController {
     return this.ordersService.getOrderById(id);
   }
 
+  private extractTokenPayload(req: any): { sub?: string; email?: string } {
+    const authHeader = req.headers?.authorization || req.headers?.Authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      try {
+        const payload = JSON.parse(
+          Buffer.from(authHeader.split(' ')[1].split('.')[1], 'base64').toString(),
+        );
+        return {
+          sub: payload?.sub || payload?.id || payload?.userId,
+          email: payload?.email,
+        };
+      } catch {}
+    }
+    return {};
+  }
+
   private getUserId(req: any): string {
-    const fromJwt = req.user?.id ?? req.user?.userId ?? req.user?.sub;
+    const token = this.extractTokenPayload(req);
+    const fromJwt = req.user?.id ?? req.user?.userId ?? req.user?.sub ?? token.sub;
     if (fromJwt) return fromJwt;
 
     if (req.headers['x-user-id']) {

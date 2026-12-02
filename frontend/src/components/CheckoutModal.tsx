@@ -17,25 +17,44 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onSuccess,
   directItem,
 }) => {
-  const { items, getTotalAmount, getTotalItems, isLoggedIn, user, accessToken, setAuth } =
-    useAppStore();
+  const {
+    items,
+    increaseQuantity,
+    decreaseQuantity,
+    getTotalAmount,
+    getTotalItems,
+    isLoggedIn,
+    user,
+    accessToken,
+    setAuth,
+  } = useAppStore();
+
+  const [directQty, setDirectQty] = useState<number>(directItem?.quantity || 1);
+
+  useEffect(() => {
+    if (directItem) {
+      setDirectQty(directItem.quantity);
+    }
+  }, [directItem]);
 
   const isDirectBuy = Boolean(directItem);
   const displayItems: CartItem[] = isDirectBuy && directItem
     ? [
         {
           ...directItem,
+          quantity: directQty,
+          totalPrice: directItem.unitPrice * directQty,
           cartItemId: `direct-${directItem.productId}-${directItem.size}`,
         },
       ]
     : items;
 
   const totalAmount = isDirectBuy && directItem
-    ? directItem.totalPrice
+    ? directItem.unitPrice * directQty
     : getTotalAmount();
 
   const totalItems = isDirectBuy && directItem
-    ? directItem.quantity
+    ? directQty
     : getTotalItems();
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('E_WALLET');
@@ -69,7 +88,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         fetch(`${apiBase}/auth/me`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         })
-          .then((res) => (res.ok ? res.json() : null))
+          .then((res) => {
+            if (res.status === 401) {
+              useAppStore.setState({ user: null, accessToken: null, isLoggedIn: false });
+              setErrorMessage('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!');
+              return null;
+            }
+            return res.ok ? res.json() : null;
+          })
           .then((me) => {
             if (me?.phone) {
               setAuth({ ...user, phone: me.phone }, accessToken);
@@ -219,15 +245,46 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   {totalAmount.toLocaleString('vi-VN')}₫
                 </span>
               </div>
-              <div className="max-h-24 overflow-y-auto space-y-1 pr-1 text-[11px] text-stone-500 divide-y divide-stone-100">
+              <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1 text-[11px] text-stone-500 divide-y divide-stone-100">
                 {displayItems.map((i) => (
-                  <div key={i.cartItemId} className="flex justify-between py-1">
-                    <span className="truncate max-w-[260px]">
-                      {i.quantity}x {i.name} (Size {i.size})
+                  <div key={i.cartItemId} className="flex items-center justify-between py-1.5 gap-2">
+                    <span className="truncate max-w-[200px] text-stone-700 font-medium">
+                      {i.name} (Size {i.size})
                     </span>
-                    <span className="font-medium text-stone-700">
-                      {i.totalPrice.toLocaleString('vi-VN')}₫
-                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="flex items-center rounded border border-stone-200 bg-white">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isDirectBuy
+                              ? setDirectQty((q) => Math.max(1, q - 1))
+                              : decreaseQuantity(i.cartItemId)
+                          }
+                          className="flex h-5 w-5 items-center justify-center text-stone-600 hover:bg-stone-100 rounded-l font-bold"
+                          title="Giảm"
+                        >
+                          -
+                        </button>
+                        <span className="w-5 text-center text-[11px] font-bold text-stone-900">
+                          {i.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isDirectBuy
+                              ? setDirectQty((q) => q + 1)
+                              : increaseQuantity(i.cartItemId)
+                          }
+                          className="flex h-5 w-5 items-center justify-center text-stone-600 hover:bg-stone-100 rounded-r font-bold"
+                          title="Tăng"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <span className="font-semibold text-stone-800 min-w-[60px] text-right">
+                        {i.totalPrice.toLocaleString('vi-VN')}₫
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

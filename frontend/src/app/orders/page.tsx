@@ -74,7 +74,7 @@ export default function OrderHistoryPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const { isLoggedIn, accessToken, user } = useAppStore();
+  const { isLoggedIn, accessToken, user, updateLoyaltyPoints } = useAppStore();
   const isStaff = user?.role === 'BARISTA' || user?.role === 'ADMIN';
 
   const showToast = (msg: string) => {
@@ -131,6 +131,7 @@ export default function OrderHistoryPage() {
 
       return () => clearInterval(timer);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mounted, isLoggedIn, accessToken, user?.id]);
 
   const handleUpdateStatus = async (orderId: string, newStatus: Order['status']) => {
@@ -171,8 +172,62 @@ export default function OrderHistoryPage() {
       }
 
       await fetchOrders(true);
-    } catch (err: any) {
-      alert(err.message || 'Lỗi khi cập nhật trạng thái');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Lỗi khi cập nhật trạng thái');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    if (!window.confirm('Bạn có chắc chắn muốn hủy đơn hàng này?')) {
+      return;
+    }
+
+    setUpdatingId(orderId);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+    try {
+      const endpoint = isStaff
+        ? `${apiUrl}/orders/${orderId}/status`
+        : `${apiUrl}/orders/${orderId}/cancel`;
+
+      const res = await fetch(endpoint, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: accessToken ? `Bearer ${accessToken}` : '',
+          'x-user-id': user?.id || '',
+        },
+        body: isStaff ? JSON.stringify({ status: 'CANCELLED' }) : undefined,
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error(err?.message || 'Không thể hủy đơn hàng');
+      }
+
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'CANCELLED' } : o))
+      );
+
+      if (!isStaff && accessToken) {
+        fetch(`${apiUrl}/auth/me`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((me) => {
+            if (typeof me?.loyaltyPoints === 'number') {
+              updateLoyaltyPoints(me.loyaltyPoints);
+            }
+          })
+          .catch(() => null);
+      }
+
+      showToast('✓ Đã hủy đơn hàng và hoàn lại tồn kho!');
+      await fetchOrders(true);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Lỗi khi hủy đơn hàng');
     } finally {
       setUpdatingId(null);
     }
@@ -308,6 +363,7 @@ export default function OrderHistoryPage() {
             { key: 'PREPARING', label: 'Đang pha chế', count: orders.filter((o) => o.status === 'PREPARING').length },
             { key: 'READY', label: 'Sẵn sàng nhận', count: orders.filter((o) => o.status === 'READY').length },
             { key: 'COMPLETED', label: 'Hoàn tất', count: orders.filter((o) => o.status === 'COMPLETED').length },
+            { key: 'CANCELLED', label: 'Đã hủy', count: orders.filter((o) => o.status === 'CANCELLED').length },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -621,12 +677,28 @@ export default function OrderHistoryPage() {
                             <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Đơn hàng bạn đã hoàn thành
                           </span>
                         )}
+                        {order.status === 'CANCELLED' && (
+                          <span className="text-stone-500 font-medium flex items-center gap-1.5">
+                            Đơn hàng đã bị hủy
+                          </span>
+                        )}
                       </div>
                     )}
 
                     {/* NÚT THAO TÁC CỦA BARISTA */}
                     {isStaff && (
                       <div className="flex items-center gap-2 ml-auto">
+                        {(order.status === 'PENDING' || order.status === 'PAID') && (
+                          <button
+                            type="button"
+                            disabled={updatingId === order.id}
+                            onClick={() => handleCancelOrder(order.id)}
+                            className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold transition"
+                          >
+                            <span>Hủy đơn</span>
+                          </button>
+                        )}
+
                         {order.status === 'PAID' && (
                           <button
                             type="button"
@@ -666,6 +738,19 @@ export default function OrderHistoryPage() {
                     {/* NÚT THAO TÁC CỦA KHÁCH HÀNG (CUSTOMER) */}
                     {!isStaff && (
                       <div className="flex items-center gap-2 ml-auto">
+                        {(order.status === 'PENDING' ||
+                          order.status === 'PAYMENT_FAILED' ||
+                          order.status === 'PAID') && (
+                          <button
+                            type="button"
+                            disabled={updatingId === order.id}
+                            onClick={() => handleCancelOrder(order.id)}
+                            className="inline-flex items-center justify-center px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold transition"
+                          >
+                            <span>{updatingId === order.id ? 'Đang hủy...' : 'Hủy đơn'}</span>
+                          </button>
+                        )}
+
                         {order.status === 'READY' && (
                           <button
                             type="button"
