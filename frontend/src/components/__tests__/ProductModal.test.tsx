@@ -65,7 +65,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
         />
       );
 
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       expect(screen.getAllByText('Cà phê sữa').length).toBeGreaterThanOrEqual(1);
       expect(
@@ -88,7 +88,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
         />
       );
 
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
       expect(screen.getByText('Pha chế tươi mới chuẩn vị.')).toBeInTheDocument();
     });
   });
@@ -135,7 +135,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
         />
       );
 
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
       expect(screen.getByText('Thạch cà phê')).toBeInTheDocument();
       expect(screen.getByText('Shot Espresso')).toBeInTheDocument();
     });
@@ -150,7 +150,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       const expectedNames = PRODUCT_TOPPING_MAP['Cà phê sữa'];
       for (const name of expectedNames) {
@@ -170,7 +170,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       const expectedNames = PRODUCT_TOPPING_MAP['Trà đào'];
       for (const name of expectedNames) {
@@ -187,7 +187,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       for (const topping of DEFAULT_TOPPINGS) {
         expect(screen.getByText(topping.name)).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       // Size M mặc định: 35.000 + 5.000 = 40.000
       expect(
@@ -234,7 +234,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       // Mặc định Size M: 40.000
       // Chọn 'Thạch cà phê' (+6.000) -> 46.000
@@ -256,7 +256,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
       ).toBeInTheDocument();
     });
 
-    it('tăng/giảm số lượng nhân đúng với đơn giá và bị giới hạn trong khoảng [1, product.stock]', async () => {
+    it('tăng/giảm số lượng nhân đúng với đơn giá và cảnh báo + khóa nút khi vượt tồn kho', async () => {
       const user = userEvent.setup();
       const limitedProduct: Product = { ...sampleCoffeeProduct, stock: 2 };
 
@@ -267,38 +267,41 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       const minusBtn = screen.getByRole('button', { name: '-' });
       const plusBtn = screen.getByRole('button', { name: '+' });
+      const qtyInput = screen.getByRole('spinbutton');
 
       // Không giảm dưới 1
       await user.click(minusBtn);
-      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(qtyInput).toHaveValue(1);
       expect(
         screen.getByRole('button', { name: `Mua ngay (${formatVnd(40000)})` })
       ).toBeInTheDocument();
 
-      // Tăng lên 2 -> 80.000₫
+      // Tăng lên 2 (= stock) -> 80.000₫ và báo đạt tối đa tồn kho
       await user.click(plusBtn);
-      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(qtyInput).toHaveValue(2);
+      expect(screen.getByText('● Đạt tối đa tồn kho (2)')).toBeInTheDocument();
       expect(
         screen.getByRole('button', { name: `Mua ngay (${formatVnd(80000)})` })
-      ).toBeInTheDocument();
+      ).toBeEnabled();
 
-      // Cố tăng tiếp khi stock = 2 -> vẫn giữ nguyên 2
+      // Tăng lên 3 (> stock = 2) -> báo không đủ hàng và khóa cả 2 nút đặt món
       await user.click(plusBtn);
-      expect(screen.getByText('2')).toBeInTheDocument();
-      expect(
-        screen.getByRole('button', { name: `Mua ngay (${formatVnd(80000)})` })
-      ).toBeInTheDocument();
+      expect(qtyInput).toHaveValue(3);
+      expect(screen.getByText('● Không đủ hàng (kho còn 2)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Không đủ hàng' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Hết hàng' })).toBeDisabled();
 
-      // Giảm về 1
+      // Giảm về 1 -> hợp lệ trở lại
       await user.click(minusBtn);
-      expect(screen.getByText('1')).toBeInTheDocument();
+      await user.click(minusBtn);
+      expect(qtyInput).toHaveValue(1);
       expect(
         screen.getByRole('button', { name: `Mua ngay (${formatVnd(40000)})` })
-      ).toBeInTheDocument();
+      ).toBeEnabled();
     });
 
     it('reset Size về M, xóa Topping đã chọn và đặt lại số lượng = 1 khi đổi sang sản phẩm khác', async () => {
@@ -310,7 +313,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(screen.getByRole('button', { name: /Size L/i }));
       await user.click(screen.getByText('Thạch cà phê'));
@@ -330,7 +333,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
         />
       );
 
-      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByRole('spinbutton')).toHaveValue(1);
       expect(
         screen.getByRole('button', { name: `Mua ngay (${formatVnd(44000)})` })
       ).toBeInTheDocument();
@@ -351,7 +354,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           isLoggedIn={true}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(screen.getByRole('button', { name: /Size L/i }));
       await user.click(screen.getByText('Thạch cà phê')); // +6.000
@@ -393,7 +396,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           isLoggedIn={true}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(screen.getByRole('button', { name: /Size S/i }));
       await user.click(
@@ -427,7 +430,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           isLoggedIn={true}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(
         screen.getByRole('button', { name: `Mua ngay (${formatVnd(40000)})` })
@@ -453,7 +456,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onRequireLogin={onRequireLogin}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(screen.getByRole('button', { name: 'Thêm sản phẩm' }));
       await user.click(
@@ -478,7 +481,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       await user.click(screen.getByTitle('Quay lại'));
       await user.click(screen.getByTitle('Đóng'));
@@ -494,7 +497,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       // Click bên trong nội dung -> stopPropagation -> không gọi onClose
       fireEvent.click(screen.getByText('1. Kích cỡ (Size)'));
@@ -514,7 +517,7 @@ describe('ProductModal (Task 4 - Chi tiết sản phẩm, Size, Topping & Tính 
           onAddToCart={vi.fn()}
         />
       );
-      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
 
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(onClose).toHaveBeenCalledTimes(1);

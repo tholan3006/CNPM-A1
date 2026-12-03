@@ -10,7 +10,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/src/main",
-    "test": "jest --runInBand",
+    "test": "node -e \"const{execSync}=require('child_process');const env={...process.env};if(!/test/i.test(env.DATABASE_URL||''))env.DATABASE_URL='postgresql://postgres:postgrespassword@localhost:5432/brewlite_test?schema=public';execSync('npx jest --runInBand',{stdio:'inherit',env});\"",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
