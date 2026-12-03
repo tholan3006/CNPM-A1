@@ -10,7 +10,17 @@ import { PaymentMethodType } from '@/types';
 export default function CheckoutPage() {
   const router = useRouter();
   const [mounted, setMounted] = useState<boolean>(false);
-  const { items, getTotalAmount, getTotalItems, isLoggedIn, user, accessToken, setAuth } = useAppStore();
+  const {
+    items,
+    increaseQuantity,
+    decreaseQuantity,
+    getTotalAmount,
+    getTotalItems,
+    isLoggedIn,
+    user,
+    accessToken,
+    setAuth,
+  } = useAppStore();
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('E_WALLET');
   const [selectedWallet, setSelectedWallet] = useState<'MOMO' | 'VNPAY' | 'ZALOPAY'>('MOMO');
@@ -472,15 +482,38 @@ export default function CheckoutPage() {
                 Đơn hàng ({totalItems} món)
               </h2>
 
-              <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1 text-xs divide-y divide-stone-100">
+              <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1 text-xs divide-y divide-stone-100">
                 {items.map((i) => (
-                  <div key={i.cartItemId} className="flex justify-between pt-1.5 first:pt-0">
-                    <div>
-                      <div className="font-semibold text-stone-800">{i.quantity}x {i.name}</div>
+                  <div key={i.cartItemId} className="flex items-center justify-between pt-2 first:pt-0 gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-stone-800 truncate">{i.name}</div>
                       <div className="text-[11px] text-stone-400">Size {i.size}</div>
                     </div>
-                    <div className="font-bold text-stone-900">
-                      {i.totalPrice.toLocaleString('vi-VN')}₫
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="flex items-center rounded-lg border border-stone-200 bg-stone-50">
+                        <button
+                          type="button"
+                          onClick={() => decreaseQuantity(i.cartItemId)}
+                          className="flex h-6 w-6 items-center justify-center text-stone-600 hover:bg-stone-200/60 rounded-l font-bold"
+                          title="Giảm"
+                        >
+                          -
+                        </button>
+                        <span className="w-6 text-center text-xs font-bold text-stone-900">
+                          {i.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => increaseQuantity(i.cartItemId)}
+                          className="flex h-6 w-6 items-center justify-center text-stone-600 hover:bg-stone-200/60 rounded-r font-bold"
+                          title="Tăng"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <div className="font-bold text-stone-900 min-w-[64px] text-right">
+                        {i.totalPrice.toLocaleString('vi-VN')}₫
+                      </div>
                     </div>
                   </div>
                 ))}

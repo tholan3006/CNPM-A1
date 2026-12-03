@@ -217,32 +217,15 @@ export async function executeCheckoutPayment(
 
   // 1. Tạo đơn hàng PENDING qua POST /orders (Task 6)
   let actualOrderId = params.orderId;
-  let backendOrder: any = null;
+  let backendOrder: { id?: string; orderNumber?: string; total?: number | string } | null = null;
 
   try {
-    const PRODUCT_FALLBACK_MAP: Record<string, string> = {
-      'prod-1': '79547677-67f7-4d76-a1d7-672c4ffe01b6', // Cà phê sữa
-      'prod-2': '1a271418-ba4f-4eb4-b5c3-47cb9960978a', // Americano
-      'prod-3': '6e43857f-76ae-49a8-ac91-63a9f7385584', // Cappuccino
-      'prod-4': 'eef59179-2894-444f-b918-3914f1c6feb1', // Trà đào
-      'prod-5': 'b8178129-923f-4e0a-bf47-9755b76cfca1', // Cold Brew
-      'prod-6': '9c03792f-b472-4638-a28a-773df4559eb2', // Matcha Latte
-    };
-
-    const TOPPING_FALLBACK_MAP: Record<string, string> = {
-      'top-1': 'cc3b5884-8677-4d55-a6e9-7c28f858fb8d', // Trân châu đen
-      'top-2': '87500eb8-ff0b-49f9-bcc8-b7c07b5aee8c', // Trân châu trắng
-      'top-3': '26a1e2d0-04a7-4725-be5c-2adfb0567fb4', // Kem cheese
-      'top-4': '4221a337-2125-4f53-b95a-f74316fb18d9', // Thạch cà phê
-    };
-
     const orderPayload = {
       items: activeItems.map((i) => ({
-        productId: PRODUCT_FALLBACK_MAP[i.productId] || i.productId,
+        productId: i.productId,
         size: i.size,
         qty: i.quantity,
-        toppingIds:
-          i.selectedToppings?.map((t) => TOPPING_FALLBACK_MAP[t.id] || t.id) || [],
+        toppingIds: i.selectedToppings?.map((t) => t.id) || [],
       })),
       notes: params.notes || undefined,
     };
@@ -259,7 +242,7 @@ export async function executeCheckoutPayment(
 
     if (createOrderRes.ok) {
       backendOrder = await createOrderRes.json();
-      actualOrderId = backendOrder.id;
+      actualOrderId = backendOrder?.id || params.orderId;
     } else {
       const errData = await createOrderRes.json().catch(() => null);
       if (errData?.message) {
@@ -270,8 +253,9 @@ export async function executeCheckoutPayment(
         );
       }
     }
-  } catch (err: any) {
-    if (err?.message && !err.message.includes('fetch')) {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg && !msg.includes('fetch')) {
       throw err;
     }
   }
@@ -303,6 +287,12 @@ export async function executeCheckoutPayment(
   }
 
   if (!res.ok) {
+    if (res.status === 401) {
+      useAppStore.setState({ user: null, accessToken: null, isLoggedIn: false });
+      throw new Error(
+        'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để hoàn tất thanh toán! Giỏ hàng của bạn vẫn được bảo lưu nguyên vẹn.'
+      );
+    }
     const errData = await res.json().catch(() => null);
     const serverMsg = Array.isArray(errData?.message)
       ? errData.message.join(', ')
@@ -351,6 +341,19 @@ export async function executeCheckoutPayment(
 
   if (!isDirectBuy) {
     clearCart();
+  } else {
+    // Nếu mua ngay món đang có sẵn trong giỏ thì trừ/xóa số lượng tương ứng trong giỏ
+    const currentItems = useAppStore.getState().items;
+    activeItems.forEach((paidItem) => {
+      const matching = currentItems.filter((c) => c.productId === paidItem.productId);
+      let remainingToDeduct = paidItem.quantity;
+      matching.forEach((m) => {
+        if (remainingToDeduct <= 0) return;
+        const deduct = Math.min(m.quantity, remainingToDeduct);
+        remainingToDeduct -= deduct;
+        useAppStore.getState().updateQuantity(m.cartItemId, m.quantity - deduct);
+      });
+    });
   }
   setLastOrder(completedOrder);
   return completedOrder;

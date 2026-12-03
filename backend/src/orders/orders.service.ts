@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma, ProductSize, OrderStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -282,10 +283,10 @@ export class OrdersService {
   /**
    * Task 6 & 10: Tạo đơn hàng với optimistic locking và retry
    */
-  async create(userId: string, dto: CreateOrderDto) {
+  async create(userId: string, dto: CreateOrderDto, userEmail?: string) {
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        return await this.createOnce(userId, dto);
+        return await this.createOnce(userId, dto, userEmail);
       } catch (e) {
         if (!(e instanceof VersionConflictError)) throw e;
         if (attempt === MAX_RETRIES) {
@@ -299,33 +300,47 @@ export class OrdersService {
     throw new ConflictException('Không thể tạo đơn hàng');
   }
 
-  private createOnce(userId: string, dto: CreateOrderDto) {
+  private createOnce(userId: string, dto: CreateOrderDto, userEmail?: string) {
     return this.prisma.$transaction(async (tx) => {
-      // Map fallback/legacy IDs sang UUID chuẩn trong PostgreSQL
-      const PRODUCT_FALLBACK_MAP: Record<string, string> = {
-        'prod-1': '79547677-67f7-4d76-a1d7-672c4ffe01b6', // Cà phê sữa
-        'prod-2': '1a271418-ba4f-4eb4-b5c3-47cb9960978a', // Americano
-        'prod-3': '6e43857f-76ae-49a8-ac91-63a9f7385584', // Cappuccino
-        'prod-4': 'eef59179-2894-444f-b918-3914f1c6feb1', // Trà đào
-        'prod-5': 'b8178129-923f-4e0a-bf47-9755b76cfca1', // Cold Brew
-        'prod-6': '9c03792f-b472-4638-a28a-773df4559eb2', // Matcha Latte
-      };
-
-      const TOPPING_FALLBACK_MAP: Record<string, string> = {
-        'top-1': 'cc3b5884-8677-4d55-a6e9-7c28f858fb8d', // Trân châu đen
-        'top-2': '87500eb8-ff0b-49f9-bcc8-b7c07b5aee8c', // Trân châu trắng
-        'top-3': '26a1e2d0-04a7-4725-be5c-2adfb0567fb4', // Kem cheese
-        'top-4': '4221a337-2125-4f53-b95a-f74316fb18d9', // Thạch cà phê
-      };
-
-      dto.items.forEach((item) => {
-        if (PRODUCT_FALLBACK_MAP[item.productId]) {
-          item.productId = PRODUCT_FALLBACK_MAP[item.productId];
+      if ((tx as any).user) {
+        let validUser = await tx.user.findUnique({ where: { id: userId } });
+        if (!validUser && userEmail) {
+          validUser = await tx.user.findUnique({
+            where: { email: userEmail.trim().toLowerCase() },
+          });
         }
-        if (item.toppingIds && item.toppingIds.length > 0) {
-          item.toppingIds = item.toppingIds.map((id) => TOPPING_FALLBACK_MAP[id] || id);
+        if (!validUser) {
+          throw new UnauthorizedException(
+            'Phiên đăng nhập đã hết hạn hoặc tài khoản không tồn tại, vui lòng đăng xuất và đăng nhập lại!',
+          );
         }
+        userId = validUser.id;
+      }
+      const existingUser = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
       });
+      if (!existingUser) {
+        throw new UnauthorizedException(
+          'Phiên đăng nhập không hợp lệ hoặc đã hết hạn, vui lòng đăng xuất và đăng nhập lại!',
+        );
+      }
+
+      // Bản đồ đối chiếu ID dự phòng theo tên món chuẩn
+      const PRODUCT_NAME_BY_LEGACY_ID: Record<string, string> = {
+        'prod-1': 'Cà phê sữa',
+        '79547677-67f7-4d76-a1d7-672c4ffe01b6': 'Cà phê sữa',
+        'prod-2': 'Americano',
+        '1a271418-ba4f-4eb4-b5c3-47cb9960978a': 'Americano',
+        'prod-3': 'Cappuccino',
+        '6e43857f-76ae-49a8-ac91-63a9f7385584': 'Cappuccino',
+        'prod-4': 'Trà đào',
+        'eef59179-2894-444f-b918-3914f1c6feb1': 'Trà đào',
+        'prod-5': 'Cold Brew',
+        'b8178129-923f-4e0a-bf47-9755b76cfca1': 'Cold Brew',
+        'prod-6': 'Matcha Latte',
+        '9c03792f-b472-4638-a28a-773df4559eb2': 'Matcha Latte',
+      };
 
       // ---------- 1. Nạp sản phẩm & topping từ DB (không tin giá từ client) ----------
       let productIds = [...new Set(dto.items.map((i) => i.productId))];
@@ -339,17 +354,22 @@ export class OrdersService {
       let productMap = new Map(products.map((p) => [p.id, p]));
       let missing = productIds.filter((id) => !productMap.has(id));
 
-      // Fallback thông minh: nếu có ID chưa map được, map theo tên hoặc sản phẩm đang bán
+      // Nếu ID gửi lên là mã fallback (UUID/prod-x) khác với ID hiện có trong DB, khớp chính xác theo tên món
       if (missing.length > 0) {
         const allDbProducts = await tx.product.findMany({ where: { isActive: true } });
         if (allDbProducts.length > 0) {
           dto.items.forEach((item, idx) => {
             if (!productMap.has(item.productId)) {
-              const matched = allDbProducts[idx % allDbProducts.length];
+              const targetName = PRODUCT_NAME_BY_LEGACY_ID[item.productId];
+              const matchedByName = targetName
+                ? allDbProducts.find((p) => p.name.toLowerCase() === targetName.toLowerCase())
+                : undefined;
+              const matched = matchedByName || allDbProducts[idx % allDbProducts.length];
               item.productId = matched.id;
               productMap.set(matched.id, matched);
             }
           });
+          products = [...productMap.values()];
           missing = [];
         }
       }

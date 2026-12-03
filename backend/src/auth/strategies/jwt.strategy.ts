@@ -36,9 +36,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload) {
-    const user = await this.prisma.user.findUnique({
+    let user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
     });
+
+    if (!user && payload.email) {
+      user = await this.prisma.user.findUnique({
+        where: { email: payload.email.trim().toLowerCase() },
+      });
+    }
 
     if (!user) {
       throw new UnauthorizedException('User not found or token invalid');

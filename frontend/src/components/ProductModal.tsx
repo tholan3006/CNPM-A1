@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Product, ProductSize, Topping, SelectedProductPayload } from '@/types';
+import { useAppStore } from '@/cartStore';
 
 // Danh sách Topping đầy đủ, phong phú và khớp chuẩn UUID PostgreSQL
 export const DEFAULT_TOPPINGS: Topping[] = [
@@ -101,6 +102,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [selectedToppings, setSelectedToppings] = useState<Topping[]>([]);
   const [availableToppings, setAvailableToppings] = useState<Topping[]>(DEFAULT_TOPPINGS);
   const [quantity, setQuantity] = useState<number>(1);
+  const [liveStock, setLiveStock] = useState<number>(product?.stock ?? 0);
+  const items = useAppStore((s) => s.items);
 
   useEffect(() => {
     const fetchToppings = async () => {
@@ -127,6 +130,16 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setSelectedSize('M');
       setSelectedToppings([]);
       setQuantity(1);
+      setLiveStock(product.stock);
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+      fetch(`${apiUrl}/products/${product.id}`, { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && typeof data.stock === 'number') {
+            setLiveStock(data.stock);
+          }
+        })
+        .catch(() => null);
     }
   }, [product]);
 
@@ -152,6 +165,11 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const toppingsTotal = selectedToppings.reduce((sum, t) => sum + Number(t.price), 0);
   const unitPrice = basePrice + sizeOffset + toppingsTotal;
   const totalPrice = unitPrice * quantity;
+  const inCartQty = items
+    .filter((i) => i.productId === product.id)
+    .reduce((sum, i) => sum + i.quantity, 0);
+  const remainingStock = Math.max(0, liveStock - inCartQty);
+  const isAvailable = remainingStock > 0 && quantity <= remainingStock;
 
   const toggleTopping = (topping: Topping) => {
     setSelectedToppings((prev) =>
@@ -374,28 +392,54 @@ export const ProductModal: React.FC<ProductModalProps> = ({
             </div>
           </div>
 
-          {/* 3. SỐ LƯỢNG */}
+          {/* 3. SỐ LƯỢNG & KIỂM TRA CÒN HÀNG */}
           <div className="flex items-center justify-between border-t border-stone-100 pt-3.5">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
+            <div className="space-y-1">
+              <span className="block text-xs font-bold uppercase tracking-wider text-stone-500">
                 3. Số lượng
               </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  !isAvailable
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : quantity === remainingStock
+                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                }`}
+              >
+                <span>
+                  {remainingStock <= 0
+                    ? '● Hết hàng'
+                    : quantity > remainingStock
+                    ? `● Không đủ hàng (kho còn ${remainingStock})`
+                    : quantity === remainingStock
+                    ? `● Đạt tối đa tồn kho (${remainingStock})`
+                    : '● Còn hàng'}
+                </span>
+              </span>
             </div>
-            <div className="flex items-center gap-2 border border-stone-200 rounded-lg p-1">
+            <div className="flex items-center gap-1.5 border border-stone-200 rounded-lg p-1">
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                className="flex h-7 w-7 items-center justify-center rounded text-stone-600 hover:bg-stone-100"
+                className="flex h-7 w-7 items-center justify-center rounded text-stone-600 hover:bg-stone-100 font-bold"
               >
                 -
               </button>
-              <span className="w-5 text-center text-xs font-semibold text-stone-900">
-                {quantity}
-              </span>
+              <input
+                type="number"
+                min={1}
+                value={quantity}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value, 10);
+                  setQuantity(Number.isNaN(val) || val < 1 ? 1 : val);
+                }}
+                className="w-10 text-center text-xs font-semibold text-stone-900 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
               <button
                 type="button"
-                onClick={() => setQuantity((q) => Math.min(product.stock, q + 1))}
-                className="flex h-7 w-7 items-center justify-center rounded text-stone-600 hover:bg-stone-100"
+                onClick={() => setQuantity((q) => q + 1)}
+                className="flex h-7 w-7 items-center justify-center rounded text-stone-600 hover:bg-stone-100 font-bold"
               >
                 +
               </button>
@@ -407,18 +451,20 @@ export const ProductModal: React.FC<ProductModalProps> = ({
         <div className="border-t border-stone-200 bg-white p-3.5 grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            disabled={!isAvailable}
             onClick={handleConfirm}
-            className="flex items-center justify-center rounded-lg border border-[#5D3A1A] bg-white hover:bg-stone-50 py-2.5 px-3 text-[#5D3A1A] text-xs sm:text-sm font-bold transition-colors shadow-2xs"
+            className="flex items-center justify-center rounded-lg border border-[#5D3A1A] bg-white hover:bg-stone-50 disabled:opacity-50 disabled:cursor-not-allowed py-2.5 px-3 text-[#5D3A1A] text-xs sm:text-sm font-bold transition-colors shadow-2xs"
           >
-            <span>Thêm sản phẩm</span>
+            <span>{isAvailable ? 'Thêm sản phẩm' : 'Không đủ hàng'}</span>
           </button>
 
           <button
             type="button"
+            disabled={!isAvailable}
             onClick={handleBuyNow}
-            className="flex items-center justify-center rounded-lg bg-[#5D3A1A] hover:bg-[#472C14] py-2.5 px-3 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
+            className="flex items-center justify-center rounded-lg bg-[#5D3A1A] hover:bg-[#472C14] disabled:opacity-50 disabled:cursor-not-allowed py-2.5 px-3 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
           >
-            <span>Mua ngay ({totalPrice.toLocaleString('vi-VN')}₫)</span>
+            <span>{isAvailable ? `Mua ngay (${totalPrice.toLocaleString('vi-VN')}₫)` : 'Hết hàng'}</span>
           </button>
         </div>
       </div>
